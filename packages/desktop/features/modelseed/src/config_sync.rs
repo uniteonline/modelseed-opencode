@@ -55,8 +55,11 @@ pub fn classify_model_family(id: &str) -> &'static str {
     }
 }
 
-fn is_text_chat_model(id: &str) -> bool {
-    let lower = id.to_ascii_lowercase();
+fn is_text_chat_model(model: &ModelEntry) -> bool {
+    if !model.output_modalities.is_empty() {
+        return model.output_modalities.iter().any(|m| m.eq_ignore_ascii_case("text"));
+    }
+    let lower = model.id.to_ascii_lowercase();
     !(lower.contains("embed")
         || lower.contains("whisper")
         || lower.contains("tts")
@@ -71,69 +74,87 @@ fn is_text_chat_model(id: &str) -> bool {
         || lower.contains("audio-transcribe"))
 }
 
-fn model_entry_json(id: &str) -> Value {
-    let lower = id.to_ascii_lowercase();
-    let supports_vision = lower.contains("claude")
-        || lower.contains("gpt")
-        || lower.contains("gemini")
-        || lower.contains("flash")
-        || lower.contains("vision")
-        || lower.contains("vl");
-    let supports_reasoning = lower.contains("claude")
-        || lower.contains("opus")
-        || lower.contains("sonnet")
-        || lower.contains("gpt-5")
-        || lower.contains("gpt-6")
-        || lower.contains("o1")
-        || lower.contains("o3")
-        || lower.contains("o4")
-        || lower.contains("deepseek-v4")
-        || lower.contains("deepseek-r1")
-        || lower.contains("gemini")
-        || lower.contains("thinking");
-    let (context_limit, output_limit) = if lower.contains("gemini") || lower.contains("deepseek-v4") {
-        (1_000_000_u64, 65_536_u64)
-    } else if lower.contains("claude") {
-        (200_000_u64, 64_000_u64)
-    } else if lower.contains("gpt-5") || lower.contains("gpt-6") {
-        (400_000_u64, 64_000_u64)
-    } else {
-        (128_000_u64, 16_384_u64)
-    };
-
-    let mut caps = Map::new();
-    caps.insert("tools".into(), Value::Bool(true));
-    caps.insert(
-        "input".into(),
-        json!({
-            "text": true,
-            "image": supports_vision,
-        }),
-    );
-    caps.insert("output".into(), json!({ "text": true }));
-    if supports_reasoning {
-        caps.insert(
-            "reasoning".into(),
-            json!({
-                "supported": true,
-                "toggle": true,
-            }),
-        );
+fn model_entry_json(model: &ModelEntry) -> Value {
+    let mut input_mods: Vec<Value> = model
+        .input_modalities
+        .iter()
+        .filter(|m| matches!(m.as_str(), "text" | "image" | "pdf" | "audio" | "video"))
+        .map(|m| Value::String(m.clone()))
+        .collect();
+    if !input_mods.iter().any(|v| v.as_str() == Some("text")) {
+        input_mods.insert(0, Value::String("text".into()));
     }
 
-    json!({
-        "name": id,
-        "limit": {
-            "context": context_limit,
-            "output": output_limit,
-        },
-        "capabilities": Value::Object(caps),
-    })
+    let mut caps = Map::new();
+    caps.insert("tools".into(), Value::Bool(model.supports_tools));
+    caps.insert("input".into(), Value::Array(input_mods));
+    caps.insert("output".into(), json!(["text"]));
+    if model.supports_reasoning {
+        let mut r = Map::new();
+        r.insert("supported".into(), Value::Bool(true));
+        if !model.reasoning_efforts.is_empty() {
+            r.insert("effort".into(), json!(model.reasoning_efforts));
+        } else {
+            r.insert("toggle".into(), Value::Bool(true));
+        }
+        caps.insert("reasoning".into(), Value::Object(r));
+    }
+
+    let mut entry = Map::new();
+    let display_name = if model.name.trim().is_empty() {
+        model.id.as_str()
+    } else {
+        model.name.trim()
+    };
+    entry.insert("name".into(), Value::String(display_name.to_owned()));
+    entry.insert("capabilities".into(), Value::Object(caps));
+
+    let mut limit = Map::new();
+    if let Some(ctx) = model.context_length.filter(|&v| v > 0) {
+        limit.insert("context".into(), json!(ctx));
+    }
+    if let Some(out) = model.max_output_tokens.filter(|&v| v > 0) {
+        limit.insert("output".into(), json!(out));
+    }
+    if !limit.is_empty() {
+        entry.insert("limit".into(), Value::Object(limit));
+    }
+
+    if let Some(cost) = &model.cost
+        && cost.input.is_finite()
+        && cost.output.is_finite()
+        && cost.input >= 0.0
+        && cost.output >= 0.0
+    {
+        let mut c = Map::new();
+        c.insert("input".into(), json!(cost.input));
+        c.insert("output".into(), json!(cost.output));
+        let mut cache = Map::new();
+        if let Some(r) = cost.cache_read.filter(|v| v.is_finite() && *v >= 0.0) {
+            cache.insert("read".into(), json!(r));
+        }
+        if let Some(w) = cost.cache_write.filter(|v| v.is_finite() && *v >= 0.0) {
+            cache.insert("write".into(), json!(w));
+        }
+        if !cache.is_empty() {
+            c.insert("cache".into(), Value::Object(cache));
+        }
+        entry.insert("cost".into(), Value::Object(c));
+    }
+
+    Value::Object(entry)
 }
 
 fn pick_preferred_default(models: &[ModelEntry]) -> Option<String> {
-    let chat: Vec<&ModelEntry> = models.iter().filter(|m| is_text_chat_model(&m.id)).collect();
-    for needle in ["claude-sonnet", "claude-opus", "gpt-6", "gpt-5", "deepseek-v4", "gemini"] {
+    let chat: Vec<&ModelEntry> = models.iter().filter(|m| is_text_chat_model(m)).collect();
+    for needle in [
+        "claude-sonnet",
+        "claude-opus",
+        "gpt-6",
+        "gpt-5",
+        "deepseek-v4",
+        "gemini",
+    ] {
         if let Some(found) = chat.iter().find(|m| m.id.to_ascii_lowercase().contains(needle)) {
             return Some(found.id.clone());
         }
@@ -141,7 +162,7 @@ fn pick_preferred_default(models: &[ModelEntry]) -> Option<String> {
     chat.first().map(|m| m.id.clone())
 }
 
-/// Merges `provider.modelseed` into an existing `opencode.json` object non-destructively.
+/// Merges `providers.modelseed` (OpenCode v2 canonical schema) into an existing `opencode.json` non-destructively.
 pub fn merge_modelseed_provider(
     mut root: Map<String, Value>,
     api_key: &str,
@@ -152,14 +173,22 @@ pub fn merge_modelseed_provider(
         root.insert("$schema".into(), Value::String("https://opencode.ai/config.json".into()));
     }
 
+    // Remove any stale legacy v1 `provider.modelseed` entry to prevent schema conflict diagnostics.
+    if let Some(legacy) = root.get_mut("provider").and_then(Value::as_object_mut) {
+        legacy.remove("modelseed");
+    }
+
     let mut models_obj = Map::new();
-    for m in models.iter().filter(|m| is_text_chat_model(&m.id)) {
-        models_obj.insert(m.id.clone(), model_entry_json(&m.id));
+    for m in models.iter().filter(|m| is_text_chat_model(m)) {
+        models_obj.insert(m.id.clone(), model_entry_json(m));
     }
 
     let mut provider_def = Map::new();
     provider_def.insert("name".into(), Value::String("ModelSeed".into()));
-    provider_def.insert("package".into(), Value::String("@ai-sdk/openai-compatible".into()));
+    provider_def.insert(
+        "package".into(),
+        Value::String("@opencode/ai/providers/openai-compatible".into()),
+    );
     provider_def.insert("env".into(), json!(["MODELSEED_API_KEY"]));
     provider_def.insert(
         "settings".into(),
@@ -171,7 +200,7 @@ pub fn merge_modelseed_provider(
     provider_def.insert(
         "discovery".into(),
         json!({
-            "format": "openai",
+            "format": "openrouter",
             "path": "/v1/models",
         }),
     );
@@ -180,7 +209,7 @@ pub fn merge_modelseed_provider(
     }
 
     let providers = root
-        .entry("provider")
+        .entry("providers")
         .or_insert_with(|| Value::Object(Map::new()));
     if !providers.is_object() {
         *providers = Value::Object(Map::new());
@@ -204,8 +233,11 @@ pub fn merge_modelseed_provider(
 
 /// Removes ModelSeed API key from `opencode.json` on sign-out while preserving user config.
 pub fn redact_modelseed_provider(mut root: Map<String, Value>) -> Value {
-    if let Some(providers) = root.get_mut("provider").and_then(Value::as_object_mut) {
+    if let Some(providers) = root.get_mut("providers").and_then(Value::as_object_mut) {
         providers.remove("modelseed");
+    }
+    if let Some(legacy) = root.get_mut("provider").and_then(Value::as_object_mut) {
+        legacy.remove("modelseed");
     }
     if root
         .get("model")
@@ -235,7 +267,7 @@ pub fn sync_opencode_config(
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
 
-    let synced_count = models.iter().filter(|m| is_text_chat_model(&m.id)).count();
+    let synced_count = models.iter().filter(|m| is_text_chat_model(m)).count();
     let merged = merge_modelseed_provider(existing, api_key, openai_base_url, models);
     let tmp = path.with_extension("json.tmp");
     let bytes = serde_json::to_vec_pretty(&merged).map_err(|e| format!("serialize failed: {e}"))?;

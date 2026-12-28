@@ -4,8 +4,9 @@
 use std::sync::atomic::Ordering;
 
 use crate::types::{
-    ApiRouteMode, CONSOLE_ORIGIN, GLOBAL_API_ORIGIN, ModelEntry, ModelUsageRow, ModelseedSession,
-    ModelseedStats, RU_API_ORIGIN, StoredAccount, SubscriptionSummary, UserSummary, WEB_ORIGIN,
+    ApiRouteMode, CONSOLE_ORIGIN, GLOBAL_API_ORIGIN, ModelCostPerMillion, ModelEntry,
+    ModelUsageRow, ModelseedSession, ModelseedStats, RU_API_ORIGIN, StoredAccount,
+    SubscriptionSummary, UserSummary, WEB_ORIGIN,
 };
 
 pub use crate::oauth::{
@@ -379,6 +380,114 @@ mod native {
         resp.body["rates"]["RUB"].as_f64().filter(|r| *r > 0.0)
     }
 
+    fn parse_price_per_million(raw: &Value) -> Option<f64> {
+        let per_tok = raw
+            .as_f64()
+            .or_else(|| raw.as_str().and_then(|s| s.trim().parse::<f64>().ok()))?;
+        if !per_tok.is_finite() || per_tok < 0.0 {
+            return None;
+        }
+        let per_m = per_tok * 1_000_000.0;
+        Some((per_m * 1_000_000.0).round() / 1_000_000.0)
+    }
+
+    fn parse_model_entry(item: &Value, id: &str) -> ModelEntry {
+        let name = item["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id)
+            .to_owned();
+        let context_length = item["context_length"]
+            .as_u64()
+            .or_else(|| item["top_provider"]["context_length"].as_u64())
+            .filter(|&v| v > 0);
+        let max_output_tokens = item["max_completion_tokens"]
+            .as_u64()
+            .or_else(|| item["max_output_tokens"].as_u64())
+            .or_else(|| item["top_provider"]["max_completion_tokens"].as_u64())
+            .filter(|&v| v > 0);
+
+        let arch = &item["architecture"];
+        let input_modalities: Vec<String> = arch["input_modalities"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let output_modalities: Vec<String> = arch["output_modalities"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let params: Vec<&str> = item["supported_parameters"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let supports_tools = if params.is_empty() {
+            true
+        } else {
+            params.iter().any(|p| *p == "tools" || *p == "tool_choice")
+        };
+
+        let reasoning_obj = &item["reasoning"];
+        let reasoning_efforts: Vec<String> = reasoning_obj["supported_efforts"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let supports_reasoning = !reasoning_efforts.is_empty()
+            || reasoning_obj["mandatory"].as_bool() == Some(true)
+            || reasoning_obj["default_enabled"].as_bool() == Some(true)
+            || params
+                .iter()
+                .any(|p| *p == "reasoning" || *p == "reasoning_effort" || *p == "include_reasoning");
+
+        let pricing = &item["pricing"];
+        let cost = match (
+            parse_price_per_million(&pricing["prompt"]),
+            parse_price_per_million(&pricing["completion"]),
+        ) {
+            (Some(input), Some(output)) => Some(ModelCostPerMillion {
+                input,
+                output,
+                cache_read: parse_price_per_million(&pricing["input_cache_read"]),
+                cache_write: parse_price_per_million(&pricing["input_cache_write"]),
+            }),
+            _ => None,
+        };
+
+        ModelEntry {
+            id: id.to_owned(),
+            name,
+            family: classify_model_family(id).to_owned(),
+            context_length,
+            max_output_tokens,
+            input_modalities,
+            output_modalities,
+            supports_tools,
+            supports_reasoning,
+            reasoning_efforts,
+            cost,
+        }
+    }
+
     pub fn fetch_models(api_origin: &str, api_key: &str) -> Result<Vec<ModelEntry>, ApiError> {
         let auth = format!("Bearer {api_key}");
         let resp = send_json(
@@ -400,10 +509,7 @@ mod native {
             if let Some(id) = item["id"].as_str().map(str::trim).filter(|s| !s.is_empty())
                 && seen.insert(id.to_owned())
             {
-                list.push(ModelEntry {
-                    family: classify_model_family(id).to_owned(),
-                    id: id.to_owned(),
-                });
+                list.push(parse_model_entry(item, id));
             }
         }
         list.sort_by(|a, b| a.family.cmp(&b.family).then_with(|| a.id.cmp(&b.id)));

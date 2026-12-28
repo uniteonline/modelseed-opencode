@@ -6,7 +6,7 @@
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::scroller::scroller;
 use opencode_ui::widgets::{BODY, BODY_MED, LABEL, badge, button, status_row};
-use rune::{El, TextStyle, Tx, col, row, spacer, text};
+use rune::{El, TextStyle, Tx, col, el, row, spacer, text};
 use rune_kit::{ButtonVariant, TextInput};
 
 use crate::controller;
@@ -126,7 +126,11 @@ pub fn account_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El
                         if st.config_path.is_empty() { "opencode.json" } else { &st.config_path }
                     ))
                     .font(SMALL)
-                    .color(p.muted),
+                    .color(p.muted)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .wrap_anywhere(),
                 ),
         );
 
@@ -251,7 +255,11 @@ pub fn stats_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El {
             "ms-st-today",
             c.today_label,
             format_credits(stats.today_used_credits, lang),
-            format!("{} req", stats.today_requests),
+            format!(
+                "{} · {} req",
+                format_fiat(stats.today_used_credits, stats.rub_per_usd, lang),
+                stats.today_requests
+            ),
         ))
         .child(kpi_card(
             p,
@@ -289,7 +297,7 @@ pub fn stats_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El {
         );
 
     if stats.models_7d.is_empty() {
-        table = table.child(text(c.no_usage_yet).font(BODY).color(p.muted));
+        table = table.child(text(c.no_usage_yet).font(BODY).color(p.muted).w_full().wrap());
     } else {
         for (idx, row_item) in stats.models_7d.iter().take(12).enumerate() {
             table = table.child(
@@ -376,7 +384,7 @@ pub fn alice_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El {
         .gap(10.0);
 
     if st.alice_messages.is_empty() {
-        transcript = transcript.child(text(c.alice_empty).font(BODY).color(p.muted));
+        transcript = transcript.child(text(c.alice_empty).font(BODY).color(p.muted).w_full().wrap());
     } else {
         for (idx, msg) in st.alice_messages.iter().enumerate() {
             let is_user = msg.role == "user";
@@ -387,14 +395,14 @@ pub fn alice_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El {
                 .py(10.0)
                 .gap(6.0)
                 .radius(8.0)
-                .fill(if is_user { p.bg_accent } else { p.layer1 })
-                .border(1.0, p.border_muted)
+                .fill(p.layer1)
+                .border(1.0, if is_user { p.accent } else { p.border_muted })
                 .child(
                     text(if is_user { st.user.name.clone() } else { "Alice".to_owned() })
                         .font(SMALL)
                         .color(if is_user { p.accent } else { p.muted }),
                 )
-                .child(text(msg.content.clone()).font(BODY).color(p.text));
+                .child(text(msg.content.clone()).font(BODY).color(p.text).w_full().wrap());
 
             for (cidx, card) in msg.action_cards.iter().enumerate() {
                 let card_clone = card.clone();
@@ -421,7 +429,15 @@ pub fn alice_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El {
                     .fill(p.layer2)
                     .border(1.0, p.border)
                     .center_y()
-                    .child(text(caption).font(SMALL).color(p.text))
+                    .child(
+                        text(caption)
+                            .font(SMALL)
+                            .color(p.text)
+                            .grow(1.0)
+                            .shrink()
+                            .min_w(0.0)
+                            .wrap(),
+                    )
                     .child(spacer());
                 if let Some(done) = &card.done_note {
                     card_box = card_box.child(text(done.clone()).font(SMALL).color(p.success));
@@ -445,7 +461,7 @@ pub fn alice_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El {
         transcript = transcript.child(status_row(p, "ms-alice-sending", c.alice_thinking));
     }
     if let Some(err) = &st.alice_error {
-        transcript = transcript.child(text(err.clone()).font(SMALL).color(p.danger));
+        transcript = transcript.child(text(err.clone()).font(SMALL).color(p.danger).w_full().wrap());
     }
 
     let diag_toggle = row()
@@ -483,7 +499,7 @@ pub fn alice_tab<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El {
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(input)
+        .child(el().grow(1.0).shrink().min_w(0.0).child(input))
         .child(
             button(c.alice_send, ButtonVariant::Contrast)
                 .disabled(st.alice_sending)

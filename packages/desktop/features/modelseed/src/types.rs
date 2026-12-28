@@ -155,10 +155,27 @@ pub struct ModelseedStats {
     pub updated_at_ms: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModelCostPerMillion {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: Option<f64>,
+    pub cache_write: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelEntry {
     pub id: String,
+    pub name: String,
     pub family: String,
+    pub context_length: Option<u64>,
+    pub max_output_tokens: Option<u64>,
+    pub input_modalities: Vec<String>,
+    pub output_modalities: Vec<String>,
+    pub supports_tools: bool,
+    pub supports_reasoning: bool,
+    pub reasoning_efforts: Vec<String>,
+    pub cost: Option<ModelCostPerMillion>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

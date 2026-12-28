@@ -5,7 +5,7 @@
 
 use opencode_feature_modelseed::{
     alice_api, api, config_sync, i18n,
-    types::{ModelEntry, mask_key},
+    types::{ModelCostPerMillion, ModelEntry, mask_key},
 };
 use rune_update::feed::{CheckCtx, FeedOutcome, StaticJsonFeed};
 use rune_update::model::{BuildChannel, InstallKind, TargetArch, TargetOs, TargetPlatform};
@@ -51,6 +51,9 @@ fn verify_opencode_config_merge_and_redact() {
     let existing_val = json!({
         "theme": "opencode-dark",
         "provider": {
+            "modelseed": { "name": "Stale V1 ModelSeed" }
+        },
+        "providers": {
             "openai": {
                 "name": "Custom OpenAI",
                 "settings": { "baseURL": "https://example.invalid/v1" }
@@ -62,15 +65,47 @@ fn verify_opencode_config_merge_and_redact() {
     let models = vec![
         ModelEntry {
             id: "claude-sonnet-5-6".to_owned(),
+            name: "Claude Sonnet 5.6".to_owned(),
             family: "Claude".to_owned(),
+            context_length: Some(1_000_000),
+            max_output_tokens: Some(128_000),
+            input_modalities: vec!["text".into(), "image".into()],
+            output_modalities: vec!["text".into()],
+            supports_tools: true,
+            supports_reasoning: true,
+            reasoning_efforts: vec!["high".into(), "medium".into(), "low".into()],
+            cost: Some(ModelCostPerMillion {
+                input: 0.58,
+                output: 2.91,
+                cache_read: Some(0.029),
+                cache_write: Some(0.72),
+            }),
         },
         ModelEntry {
-            id: "deepseek-v4.1-flash-1214".to_owned(),
+            id: "DeepSeek-V4.1-Flash-1214".to_owned(),
+            name: "DeepSeek V4.1 Flash".to_owned(),
             family: "DeepSeek".to_owned(),
+            context_length: Some(1_048_576),
+            max_output_tokens: Some(262_144),
+            input_modalities: vec!["text".into(), "image".into()],
+            output_modalities: vec!["text".into()],
+            supports_tools: true,
+            supports_reasoning: true,
+            reasoning_efforts: vec!["max".into(), "high".into(), "low".into(), "none".into()],
+            cost: None,
+        },
+        ModelEntry {
+            id: "seedance-video-model".to_owned(),
+            name: "Seedance".to_owned(),
+            family: "Doubao".to_owned(),
+            input_modalities: vec!["text".into()],
+            output_modalities: vec!["video".into()],
+            ..Default::default()
         },
         ModelEntry {
             id: "text-embedding-3-large".to_owned(),
             family: "Other".to_owned(),
+            ..Default::default()
         },
     ];
     let merged = config_sync::merge_modelseed_provider(
@@ -81,44 +116,62 @@ fn verify_opencode_config_merge_and_redact() {
     );
 
     assert_eq!(merged["theme"], "opencode-dark", "existing theme preserved");
+    assert!(
+        merged["provider"]["modelseed"].is_null(),
+        "stale v1 provider.modelseed cleaned up"
+    );
     assert_eq!(
-        merged["provider"]["openai"]["name"], "Custom OpenAI",
+        merged["providers"]["openai"]["name"], "Custom OpenAI",
         "existing user provider preserved"
     );
     assert!(merged["mcp"]["local"].is_object(), "existing mcp preserved");
     assert_eq!(
-        merged["provider"]["modelseed"]["package"],
-        "@ai-sdk/openai-compatible"
+        merged["providers"]["modelseed"]["package"],
+        "@opencode/ai/providers/openai-compatible"
     );
     assert_eq!(
-        merged["provider"]["modelseed"]["settings"]["baseURL"],
+        merged["providers"]["modelseed"]["discovery"]["format"],
+        "openrouter"
+    );
+    assert_eq!(
+        merged["providers"]["modelseed"]["settings"]["baseURL"],
         "https://ruapi.modelseed.dev/v1"
     );
     assert_eq!(
-        merged["provider"]["modelseed"]["settings"]["apiKey"],
+        merged["providers"]["modelseed"]["settings"]["apiKey"],
         "ms-local-unit-test-placeholder"
     );
-    assert!(
-        merged["provider"]["modelseed"]["models"]["claude-sonnet-5-6"].is_object(),
-        "chat model included"
+    let claude = &merged["providers"]["modelseed"]["models"]["claude-sonnet-5-6"];
+    assert_eq!(claude["limit"]["context"], 1_000_000);
+    assert_eq!(claude["limit"]["output"], 128_000);
+    assert_eq!(claude["capabilities"]["input"], json!(["text", "image"]));
+    assert_eq!(claude["capabilities"]["output"], json!(["text"]));
+    assert_eq!(
+        claude["capabilities"]["reasoning"]["effort"],
+        json!(["high", "medium", "low"])
     );
+    assert_eq!(claude["cost"]["input"], 0.58);
     assert!(
-        merged["provider"]["modelseed"]["models"]["deepseek-v4.1-flash-1214"].is_object(),
+        merged["providers"]["modelseed"]["models"]["DeepSeek-V4.1-Flash-1214"].is_object(),
         "deepseek chat model included"
     );
     assert!(
-        merged["provider"]["modelseed"]["models"]["text-embedding-3-large"].is_null(),
+        merged["providers"]["modelseed"]["models"]["seedance-video-model"].is_null(),
+        "video output model filtered out by output_modalities"
+    );
+    assert!(
+        merged["providers"]["modelseed"]["models"]["text-embedding-3-large"].is_null(),
         "embedding model filtered out"
     );
     assert_eq!(merged["model"], "modelseed/claude-sonnet-5-6");
 
     let cleaned =
         config_sync::redact_modelseed_provider(merged.as_object().cloned().unwrap_or_default());
-    assert!(cleaned["provider"]["modelseed"].is_null(), "modelseed removed");
+    assert!(cleaned["providers"]["modelseed"].is_null(), "modelseed removed");
     assert!(cleaned["model"].is_null(), "modelseed default model cleared");
     assert_eq!(cleaned["theme"], "opencode-dark", "user theme untouched");
     assert_eq!(
-        cleaned["provider"]["openai"]["name"], "Custom OpenAI",
+        cleaned["providers"]["openai"]["name"], "Custom OpenAI",
         "user provider untouched"
     );
 }
@@ -229,10 +282,46 @@ fn verify_updater_static_json_feed() {
     );
 }
 
+fn verify_live_sync_if_requested() {
+    let Ok(api_key) = std::env::var("MODELSEED_VERIFY_API_KEY") else {
+        return;
+    };
+    if api_key.trim().is_empty() {
+        return;
+    }
+    let route = api::resolve_api_origin(opencode_feature_modelseed::types::ApiRouteMode::Auto);
+    println!("live-verify: resolved route = {route}");
+    let models = api::fetch_models(&route, api_key.trim()).expect("live fetch_models failed");
+    assert!(!models.is_empty(), "live /v1/models must return >= 1 model");
+    let with_ctx = models.iter().filter(|m| m.context_length.is_some()).count();
+    let with_cost = models.iter().filter(|m| m.cost.is_some()).count();
+    println!(
+        "live-verify: fetched {} models ({} with context_length, {} with pricing)",
+        models.len(),
+        with_ctx,
+        with_cost
+    );
+    let base_url = format!("{}/v1", route.trim_end_matches('/'));
+    let (path, count) = config_sync::sync_opencode_config(api_key.trim(), &base_url, &models)
+        .expect("live sync_opencode_config failed");
+    println!("live-verify: synced {count} chat models to {path}");
+    let diag = alice_api::run_network_diagnostic(
+        i18n::Lang::En,
+        "2.6.7",
+        &route,
+        "auto",
+        count,
+        true,
+    );
+    assert!(!diag.contains("sk-"), "live diagnostics must never leak keys");
+    println!("live-verify: diagnostics:\n{diag}");
+}
+
 fn main() {
     verify_pkce_and_tokens();
     verify_opencode_config_merge_and_redact();
     verify_currency_and_diagnostics();
     verify_updater_static_json_feed();
+    verify_live_sync_if_requested();
     println!("modelseed-verify: ALL CHECKS PASSED");
 }

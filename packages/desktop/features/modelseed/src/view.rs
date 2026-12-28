@@ -40,14 +40,16 @@ pub fn titlebar_chip<H: ModelseedHost + 'static>(s: &H, p: &Pal) -> El {
                     .px(10.0)
                     .h(24.0)
                     .radius(6.0)
-                    .fill(p.bg_accent)
+                    .fill(p.layer2)
+                    .border(1.0, p.border)
                     .hover(p.hover)
                     .center_y()
-                    .gap(5.0)
+                    .gap(6.0)
                     .on_press(|s: &mut H, tx: &mut Tx| {
                         controller::open_modal(s, ModelseedTab::Account, tx);
                     })
-                    .child(text(c.sign_in_btn).font(SMALL_BOLD).color(p.accent)),
+                    .child(el().size(6.0, 6.0).radius(3.0).fill(p.accent))
+                    .child(text(c.sign_in_btn).font(SMALL_BOLD).color(p.text)),
             );
     }
 
@@ -128,7 +130,7 @@ pub fn sidebar_card<H: ModelseedHost + 'static>(s: &H, p: &Pal) -> El {
                     .child(spacer())
                     .child(badge(p, c.sign_in_short)),
             )
-            .child(text(c.subtitle_signed_out).font(SMALL).color(p.muted))
+            .child(text(c.subtitle_signed_out).font(SMALL).color(p.muted).w_full().wrap())
             .child(
                 button(c.sign_in_btn, ButtonVariant::Contrast)
                     .on_press(|s: &mut H, tx: &mut Tx| {
@@ -188,8 +190,8 @@ pub fn sidebar_card<H: ModelseedHost + 'static>(s: &H, p: &Pal) -> El {
                         .child(text("API").font(SMALL_BOLD).color(p.accent)),
                 ),
         )
-        .child(text(bal_main).font(BODY_MED).color(p.text))
-        .child(text(today_line).font(SMALL).color(p.muted))
+        .child(text(bal_main).font(BODY_MED).color(p.text).w_full().wrap())
+        .child(text(today_line).font(SMALL).color(p.muted).w_full().wrap())
         .child(
             row()
                 .w_full()
@@ -341,7 +343,7 @@ fn build_auth_view<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El
         .px(20.0)
         .py(20.0)
         .gap(14.0)
-        .child(text(c.subtitle_signed_out).font(BODY).color(p.muted));
+        .child(text(c.subtitle_signed_out).font(BODY).color(p.muted).w_full().wrap());
 
     if let Some(msg) = &st.status_message {
         content = content.child(
@@ -352,7 +354,15 @@ fn build_auth_view<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El
                 .radius(6.0)
                 .fill(p.layer2)
                 .border(1.0, p.danger)
-                .child(text(msg.clone()).font(BODY).color(p.danger)),
+                .child(
+                    text(msg.clone())
+                        .font(BODY)
+                        .color(p.danger)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .wrap(),
+                ),
         );
     }
 
@@ -458,11 +468,12 @@ fn build_auth_view<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El
 
             content = content
                 .child(oauth_row)
-                .child(text(c.or_password).font(SMALL).color(p.muted))
+                .child(text(c.or_password).font(SMALL).color(p.muted).w_full().wrap())
                 .child(user_field)
                 .child(pass_field)
                 .child(
                     row()
+                        .w_full()
                         .gap(8.0)
                         .child(
                             button(c.submit_login, ButtonVariant::Contrast)
@@ -473,14 +484,15 @@ fn build_auth_view<H: ModelseedHost + 'static>(s: &H, p: &Pal, lang: Lang) -> El
                                 .build(&kit(p))
                                 .key("ms-login-submit"),
                         )
-                        .children(st.allow_browser_fallback.then(|| {
+                        .child(
                             button(c.oauth_browser, ButtonVariant::Neutral)
+                                .disabled(busy)
                                 .on_press(|s: &mut H, tx: &mut Tx| {
                                     controller::start_oauth(s, OAuthProvider::Account, tx);
                                 })
                                 .build(&kit(p))
-                                .key("ms-oauth-fallback")
-                        })),
+                                .key("ms-oauth-fallback"),
+                        ),
                 );
         }
     }

@@ -103,12 +103,9 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     // A narrow window's row holds one trigger for the tabs' drawer, `px-2` (`titlebar.tsx:755`),
     // and the titlebar items' row 6 after it (`gap-1.5`).
     if chrome.narrow {
-        let items = crate::plugin_host::titlebar_items(s, p);
+        let items = trailing_items(s, p);
         let trigger = narrow_tabs_trigger(s, p);
-        let mut built = bar.trailing_padding(if items.is_some() { 8.0 } else { 8.0 + 6.0 }).tabs(trigger);
-        if let Some(items) = items {
-            built = built.trailing(items);
-        }
+        let built = bar.trailing_padding(8.0).tabs(trigger).trailing(items);
         // Along the foot, its controls sit in the row's top 36, 8 clear of the window's edge.
         if chrome.bottom {
             let row = built
@@ -137,14 +134,12 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         } else {
             toggle_button(s, p, false, false)
         };
-        let mut built = bar.leading(toggle);
-        if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
-            let items = match ui_direction() {
-                rune::Direction::Rtl => items.ml(12.0),
-                _ => items.mr(12.0),
-            };
-            built = built.trailing(items);
-        }
+        let items = trailing_items(s, p);
+        let items = match ui_direction() {
+            rune::Direction::Rtl => items.ml(12.0),
+            _ => items.mr(12.0),
+        };
+        let built = bar.leading(toggle).trailing(items);
         return Some(built.build(&crate::palette::kit(p)).role("group").window_drag_thresholded());
     }
     // `-me-0.5`: the first tab's avatar 10 from Search, past the row's gap and the tab's own inset (#63108).
@@ -183,18 +178,30 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     }).flatten();
     let strip = super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections);
     let bar = bar.leading(nav);
-    let mut bar = match pinned_bar {
+    let bar = match pinned_bar {
         Some(pins) => bar.leading(pins.no_window_drag()),
         None => bar,
     };
-    if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
-        let items = match ui_direction() {
-            rune::Direction::Rtl => items.ml(12.0),
-            _ => items.mr(12.0),
-        };
-        bar = bar.trailing(items);
-    }
+    let items = trailing_items(s, p);
+    let items = match ui_direction() {
+        rune::Direction::Rtl => items.ml(12.0),
+        _ => items.mr(12.0),
+    };
+    let bar = bar.trailing(items);
     Some(bar.tabs(strip).build(&crate::palette::kit(p)).role("group").window_drag_thresholded())
+}
+
+fn trailing_items(s: &App, p: &Pal) -> El {
+    let mut r = row()
+        .key("titlebar-trailing-modelseed")
+        .gap(6.0)
+        .center_y()
+        .no_window_drag()
+        .child(crate::surfaces::modelseed::titlebar_chip(s, p));
+    if let Some(plugin_items) = crate::plugin_host::titlebar_items(s, p) {
+        r = r.child(plugin_items);
+    }
+    r
 }
 
 /// Points before the row's first control: `ps-3.5` on Windows, `ps-[sidebar-inset - 2]` beside

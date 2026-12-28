@@ -1,0 +1,27 @@
+[package]
+name = "opencode-feature-modelseed"
+version = "0.0.1"
+description = "ModelSeed login, zero-config API key/base_url sync, usage stats HUD, and Alice AI support for ModelSeed OpenCode"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+opencode-i18n = { path = "../../crates/opencode-i18n" }
+opencode-kernel = { path = "../../crates/opencode-kernel" }
+opencode-platform = { path = "../../crates/opencode-platform" }
+opencode-ui = { path = "../../crates/opencode-ui" }
+rune.workspace = true
+rune-kit.workspace = true
+rune-sha.workspace = true
+rune-theme-opencode.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+net-trust = { path = "../../crates/net-trust" }
+ureq = { workspace = true, features = ["rustls"] }
+
+[lints]
+workspace = true

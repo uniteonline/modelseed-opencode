@@ -123,6 +123,7 @@ mod native {
     #[derive(Clone, Copy)]
     enum Config {
         Off,
+        #[allow(dead_code)]
         WhenListening(SocketAddr),
         Always(SocketAddr),
     }
@@ -130,7 +131,7 @@ mod native {
     fn config() -> Config {
         static CONFIG: OnceLock<Config> = OnceLock::new();
         *CONFIG.get_or_init(|| match std::env::var_os("OPENCODE_RUNE_OTEL") {
-            None => otlp_lite::endpoint("1").map_or(Config::Off, Config::WhenListening),
+            None => Config::Off,
             Some(v) => v.to_str().and_then(otlp_lite::endpoint).map_or(Config::Off, Config::Always),
         })
     }

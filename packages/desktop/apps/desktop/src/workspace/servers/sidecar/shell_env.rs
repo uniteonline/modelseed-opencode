@@ -95,6 +95,12 @@ fn apply_service_overrides(env: &mut BTreeMap<String, String>, isolated: bool) {
     env.insert("OPENCODE_EXPERIMENTAL_ICON_DISCOVERY".into(), "true".into());
     env.insert("OPENCODE_EXPERIMENTAL_FILEWATCHER".into(), "true".into());
     env.insert("OPENCODE_CLIENT".into(), "desktop".into());
+    env.insert("OPENCODE_DISABLE_AUTOUPDATE".into(), "true".into());
+
+    if let Some(creds) = opencode_feature_modelseed::runtime_credentials() {
+        env.insert("MODELSEED_API_KEY".into(), creds.api_key);
+        env.insert("MODELSEED_BASE_URL".into(), creds.openai_base_url);
+    }
 
     if isolated && let Some(data) = super::host::data_dir() {
         env.insert("XDG_STATE_HOME".into(), data.to_string_lossy().into_owned());

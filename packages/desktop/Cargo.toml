@@ -23,6 +23,7 @@ members = [
     "features/mcp",
     "features/mcp-apps",
     "features/mentions",
+    "features/modelseed",
     "features/narrow",
     "features/notifications",
     "features/office",
@@ -78,7 +79,7 @@ members = [
     "crates/ureq-web",
     "crates/win-install",
 ]
-exclude = ["apps/browser-engine", "apps/office-engine", "crates/office-preview", "tools/terminal-wasm"]
+exclude = ["apps/browser-engine", "apps/office-engine", "crates/office-preview", "tools/modelseed-verify", "tools/terminal-wasm"]
 
 [workspace.package]
 edition = "2024"

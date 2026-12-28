@@ -1,0 +1,12 @@
+[package]
+name = "modelseed-verify"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+opencode-feature-modelseed = { path = "../../features/modelseed" }
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = ["runtime"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+ureq = { version = "3.4", default-features = false, features = ["rustls"] }

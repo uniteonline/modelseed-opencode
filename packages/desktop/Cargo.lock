@@ -1024,6 +1024,7 @@ dependencies = [
  "opencode-feature-mcp",
  "opencode-feature-mcp-apps",
  "opencode-feature-mentions",
+ "opencode-feature-modelseed",
  "opencode-feature-narrow",
  "opencode-feature-notifications",
  "opencode-feature-office",
@@ -1397,6 +1398,25 @@ dependencies = [
  "rune",
  "rune-theme-opencode",
  "serde_json",
+]
+
+[[package]]
+name = "opencode-feature-modelseed"
+version = "0.0.1"
+dependencies = [
+ "base64",
+ "net-trust",
+ "opencode-i18n",
+ "opencode-kernel",
+ "opencode-platform",
+ "opencode-ui",
+ "rune",
+ "rune-kit-core",
+ "rune-sha",
+ "rune-theme-opencode",
+ "serde_json",
+ "ureq",
+ "url",
 ]
 
 [[package]]

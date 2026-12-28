@@ -248,6 +248,7 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::queue::InboxFeature);
     b.with_feature(&crate::mcp::McpFeature);
     b.with_feature(&crate::surfaces::mcp_apps::McpAppsFeature);
+    b.with_feature(&crate::surfaces::modelseed::ModelseedFeature);
     b.with_feature(&crate::mentions::MentionsFeature);
     b.with_feature(&crate::narrow::NarrowFeature);
     b.with_feature(&crate::view::tab_preview::TabPreviewFeature);

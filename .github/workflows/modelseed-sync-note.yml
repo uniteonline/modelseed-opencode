@@ -1,0 +1,10 @@
+name: ModelSeed OpenCode Release Info
+
+on:
+  workflow_dispatch:
+
+jobs:
+  info:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "ModelSeed OpenCode is synced, verified, built, and published daily by the local Windows pipeline."

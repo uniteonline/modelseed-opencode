@@ -12,15 +12,15 @@ pub const EXE: &str = "opencode-desktop.exe";
 /// The app's packaged library beside [`EXE`] (`apps/desktop-thin` + `apps/desktop-library`).
 pub const DLL: &str = "opencode-desktop.dll";
 /// Display publisher name shown in Apps & features and PE `CompanyName`.
-pub const PUBLISHER: &str = "OpenCode";
-pub const HOMEPAGE: &str = "https://opencode.ai";
-/// The official scheme and channel app IDs from `packages/desktop/electron-builder.config.ts`.
-pub const OPENCODE_SCHEME: &str = "opencode";
-pub const STABLE_ID: &str = "ai.opencode.desktop";
-pub const DEV_ID: &str = "ai.opencode.desktop.dev";
-pub const LOCAL_ID: &str = "ai.opencode.desktop.local";
+pub const PUBLISHER: &str = "ModelSeed";
+pub const HOMEPAGE: &str = "https://modelseed.dev";
+/// ModelSeed OpenCode Windows install identity and URL scheme.
+pub const OPENCODE_SCHEME: &str = "modelseed-opencode";
+pub const STABLE_ID: &str = "dev.modelseed.opencode";
+pub const DEV_ID: &str = "dev.modelseed.opencode.dev";
+pub const LOCAL_ID: &str = "dev.modelseed.opencode.local";
 /// Internal single-instance lock namespace shared across upgrades.
-pub(crate) const FAMILY: &str = "anomaly.opencode-rune";
+pub(crate) const FAMILY: &str = "dev.modelseed.opencode";
 /// Pre-consolidation Windows Rune dev uninstall/registration ID, retained for migration.
 #[cfg(feature = "runtime")]
 pub(crate) const LEGACY_RUNE_ID: &str = "anomaly.opencode-rune";
@@ -38,9 +38,9 @@ pub fn side_by_side(channel: Option<&str>) -> Option<&'static str> {
 /// The name a build of `channel` shows when its title isn't set.
 pub fn default_name(channel: Option<&str>) -> &'static str {
     match side_by_side(channel) {
-        Some("stable") => "OpenCode",
-        Some(_) => "OpenCode (Rune) Beta",
-        None => "OpenCode Dev",
+        Some("stable") => "ModelSeed OpenCode",
+        Some(_) => "ModelSeed OpenCode Beta",
+        None => "ModelSeed OpenCode Dev",
     }
 }
 
@@ -199,7 +199,7 @@ impl Product {
             )
             .with_scheme(&self.scheme)
             .with_companion_dll(DLL)
-            .with_app_artifact("opencode", "desktop")
+            .with_app_artifact("modelseed-opencode", "desktop")
             .with_channels(build_channel, feed_channel)
             .with_publisher(PUBLISHER)
             .with_homepage(HOMEPAGE)

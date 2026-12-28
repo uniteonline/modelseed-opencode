@@ -5,6 +5,7 @@ pub mod egg;
 pub mod files;
 pub mod glitch;
 pub mod mcp_apps;
+pub mod modelseed;
 #[cfg(feature = "office")]
 pub mod office;
 pub mod review;

@@ -8,8 +8,10 @@ use rune_update::config::{
     DEFAULT_CHECK_INTERVAL, DEFAULT_INITIAL_DELAY, DEFAULT_MANIFEST_TIMEOUT,
     UpdaterConfig as RuneUpdaterConfig,
 };
-const DEFAULT_SERVICE_URL: &str = "https://opencode.ai/update";
-use rune_update::feed::{AnomalyFeed, AnomalyProtocol, Feed, allowed_update_url, is_loopback_http};
+const DEFAULT_SERVICE_URL: &str = "https://modelseed.dev/downloads/releases/opencode-update.json";
+use rune_update::feed::{
+    AnomalyFeed, AnomalyProtocol, Feed, StaticJsonFeed, allowed_update_url, is_loopback_http,
+};
 use rune_update::hooks::{ExternalOpen, ProfileLease, UpdateHooks};
 use rune_update::model::BuildChannel;
 use rune_update::trust::{MacTeamPolicy, SignatureMode, TrustPolicy, WindowsPublisherPolicy};
@@ -19,9 +21,9 @@ use crate::config_os::{linux_package_name, linux_wm_class};
 
 /// Channel bundle IDs eligible for macOS team updates (`packages/desktop/src/main/identity.ts`).
 pub const TEAM_BUNDLE_ID: &str = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-    Some(ch) if matches!(ch.as_bytes(), b"stable") => "ai.opencode.desktop",
-    Some(ch) if matches!(ch.as_bytes(), b"beta") => "anomaly.opencode-rune.beta",
-    _ => "ai.opencode.desktop.dev",
+    Some(ch) if matches!(ch.as_bytes(), b"stable") => "dev.modelseed.opencode",
+    Some(ch) if matches!(ch.as_bytes(), b"beta") => "dev.modelseed.opencode.beta",
+    _ => "dev.modelseed.opencode.dev",
 };
 
 const MAC_SIGNING_TEAM: &str = "5NZ4Q7NXJ4";
@@ -272,7 +274,7 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
         .with_user_agent(user_agent)
         .with_manifest_timeout(manifest_timeout());
 
-    cfg.app_slug = "opencode-rune".to_owned();
+    cfg.app_slug = "modelseed-opencode".to_owned();
     cfg.bundle_id = bundle_id_for_os();
     cfg.initial_delay = initial_delay();
     cfg.check_interval = DEFAULT_CHECK_INTERVAL;
@@ -315,25 +317,8 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
         }
     };
 
-    let windows_publisher = {
-        #[cfg(windows)]
-        {
-            if loopback_debug {
-                WindowsPublisherPolicy::Disabled
-            } else {
-                WindowsPublisherPolicy::AnyOf(
-                    crate::windows::ACCEPTED_PUBLISHERS
-                        .iter()
-                        .map(|s| (*s).to_owned())
-                        .collect(),
-                )
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            WindowsPublisherPolicy::AnyOf(vec![crate::windows::EXPECTED_PUBLISHER.to_owned()])
-        }
-    };
+    // Unsigned ModelSeed builds verify integrity via HTTPS + SHA-256 manifest checksums.
+    let windows_publisher = WindowsPublisherPolicy::Disabled;
 
     // Keep Ed25519 verification disabled until Anomaly embeds a real verifying public key so
     // enabling manifest signing server-side never bricks installed clients.
@@ -348,6 +333,12 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
 }
 
 pub(crate) fn build_feed(service: &str, feed_channel: &str) -> Arc<dyn Feed> {
+    if service.contains("modelseed.dev") || service.ends_with(".json") {
+        return Arc::new(
+            StaticJsonFeed::new(service)
+                .with_expected_identity("modelseed-opencode", "desktop", feed_channel),
+        );
+    }
     let unified = is_unified_service(service);
     let artifact = if unified { "desktop" } else { "desktop-rune" };
     let protocol = if unified {
